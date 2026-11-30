@@ -194,6 +194,36 @@
       </fieldset>
 
       <fieldset>
+        <legend>标准操作流程（SOP）</legend>
+        <div class="features">
+          <div class="card">
+            <h3>A. 使用前准备</h3>
+            <p>确认 WebView2 可用；底图与 SVG 同目录且主名一致；检查目录读写权限和磁盘空间。启动时 teal 加载画面至少展示 3 秒。</p>
+          </div>
+          <div class="card">
+            <h3>B. 手动批量合成</h3>
+            <p>打开或拖入目录 → 选择 JPG/BMP/PNG 与 JPG 品质 → 选择输出位置 → 核对列表和预览 → 开始生成 → 根据日志抽查结果。同名输出会覆盖。</p>
+          </div>
+          <div class="card">
+            <h3>C. 自动监听</h3>
+            <p>设置监听目录与最大层级 → 启用监听 → 确认状态为「监听中」→ 写入数据对 → 等待两个扫描周期 → 检查自动合成日志和输出。关闭开关即停止监听。</p>
+          </div>
+          <div class="card">
+            <h3>D. 开机静默运行</h3>
+            <p>先验证手动与自动流程，再勾选开机静默自启动。Windows 登录后程序最小化运行；从任务栏检查状态，取消勾选即删除启动快捷方式。</p>
+          </div>
+          <div class="card">
+            <h3>E. 自动监听验证</h3>
+            <p>使用独立测试目录运行 tests/watch_auto_overlay.py，默认 1 Hz 写入 10 对示例数据。脚本报告三种格式输出及耗时，全部成功返回 0，超时返回 1。</p>
+          </div>
+          <div class="card">
+            <h3>F. 异常处理</h3>
+            <p>无有效数据时检查同名配对；未自动合成时检查开关、目录、层级并等待两个周期；生成失败时检查日志、权限、空间和文件占用；自启动异常时重新勾选并检查快捷方式。</p>
+          </div>
+        </div>
+      </fieldset>
+
+      <fieldset>
         <legend>快速开始</legend>
         <pre>uv sync                                # 安装依赖（Python 3.13+）
 uv run svg-overlay                     # 启动应用
