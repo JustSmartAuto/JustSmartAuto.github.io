@@ -35,6 +35,11 @@
       state.ready = true;
       SVGOV.ready = true;
       if (info && info.version) $('caption-version').textContent = 'v' + info.version;
+      if (info && info.settings) {
+        $('watch-enabled').checked = info.settings.watch_enabled;
+        $('max-depth').value = info.settings.max_depth;
+        $('output-subdir').checked = info.settings.output_subdir;
+      }
       log('就绪：把文件夹拖入窗口，或点击「打开文件夹…」');
       setStatus('就绪');
       if (info && info.folder) await loadFolder(info.folder);
@@ -66,7 +71,7 @@
     $('btn-generate').disabled = state.busy || state.pairs.length === 0;
 
     if (state.pairs.length) {
-      selectPair(state.pairs[0].stem);
+      selectPair(state.pairs[0].key);
       setStatus('已载入 ' + state.pairs.length + ' 对有效数据');
       log('扫描 ' + result.folder + '：有效 ' + state.pairs.length + ' 对');
     } else {
@@ -81,10 +86,12 @@
     rows.textContent = '';
     for (const pair of state.pairs) {
       const tr = document.createElement('tr');
-      tr.dataset.stem = pair.stem;
+      tr.dataset.key = pair.key;
 
       const nameCell = document.createElement('td');
-      nameCell.textContent = pair.imageName;
+      nameCell.textContent = pair.key.includes('\\') || pair.key.includes('/')
+        ? pair.key + pair.imageName.slice(pair.imageName.lastIndexOf('.'))
+        : pair.imageName;
       nameCell.title = pair.imageName + '  ↔  ' + pair.svgName;
 
       const formatCell = document.createElement('td');
@@ -121,15 +128,15 @@
 
   /* —— 预览 ————————————————————————————————————— */
 
-  async function selectPair(stem) {
-    state.selected = stem;
+  async function selectPair(key) {
+    state.selected = key;
     for (const tr of $('rows').children) {
-      tr.classList.toggle('selected', tr.dataset.stem === stem);
+      tr.classList.toggle('selected', tr.dataset.key === key);
     }
-    const row = findRow(stem);
+    const row = findRow(key);
     if (row) row.scrollIntoView({ block: 'nearest' });
 
-    const payload = await bridge().preview(stem);
+    const payload = await bridge().preview(key);
     if (!payload || payload.error) {
       const message = (payload && payload.error) || '预览失败';
       setStatus(message);
@@ -179,10 +186,10 @@
     frame.style.height = Math.max(1, Math.floor(preview.height * ratio)) + 'px';
   }
 
-  function findRow(stem) {
+  function findRow(key) {
     return Array.prototype.find.call(
       $('rows').children,
-      (tr) => tr.dataset.stem === stem
+      (tr) => tr.dataset.key === key
     ) || null;
   }
 
@@ -229,7 +236,7 @@
     $('progress-text').textContent = data.index + ' / ' + total;
     setStatus(data.state + '：' + data.stem);
 
-    const row = findRow(data.stem);
+    const row = findRow(data.key || data.stem);
     if (row) {
       const cell = row.querySelector('.out-cell');
       if (cell) {
@@ -249,9 +256,25 @@
     }
   };
 
+  SVGOV.onAutoStarted = (data) => {
+    log('监听到 ' + data.total + ' 对新增或变更数据，开始自动合成');
+  };
+
+  SVGOV.onWatchStatus = (data) => {
+    $('watch-state').textContent = data.watch;
+    $('compose-state').textContent = data.compose;
+    $('disk-free').textContent = data.free_mb === null ? '—' : data.free_mb + ' MB';
+  };
+
   SVGOV.onDone = (data) => {
     state.busy = false;
     setBusy(false);
+    if (data.automatic) {
+      const autoSummary = '自动合成完成：成功 ' + data.written + '，失败 ' + data.failed;
+      setStatus(autoSummary);
+      log(autoSummary);
+      return;
+    }
     const summary = data.cancelled
       ? '已取消：完成 ' + data.written + ' / ' + data.total + '，失败 ' + data.failed
       : '完成：成功 ' + data.written + '，失败 ' + data.failed + '（' + data.elapsed + ' 秒）';
@@ -329,11 +352,17 @@
     $('btn-generate').addEventListener('click', generate);
     $('btn-cancel').addEventListener('click', cancel);
     $('btn-open').addEventListener('click', openOutput);
+    $('watch-enabled').addEventListener('change', saveWatchSettings);
+    $('max-depth').addEventListener('change', saveWatchSettings);
+    $('output-subdir').addEventListener('change', async (event) => {
+      const result = await bridge().update_output_setting(event.target.checked);
+      if (result && result.error) log(result.error);
+    });
 
     $('rows').addEventListener('click', (event) => {
       const row = event.target.closest('tr');
       if (!row || state.busy) return;
-      selectPair(row.dataset.stem);
+      selectPair(row.dataset.key);
     });
 
     $('show-overlay').addEventListener('change', (event) => {
@@ -370,6 +399,21 @@
       window.addEventListener('resize', fitFrame);
     }
     window.addEventListener('resize', fitFrame);
+  }
+
+  async function saveWatchSettings() {
+    const result = await bridge().update_watch_settings(
+      $('watch-enabled').checked,
+      Number($('max-depth').value)
+    );
+    if (result && result.error) {
+      log(result.error);
+      setStatus(result.error);
+      return;
+    }
+    $('max-depth').value = result.max_depth;
+    log((result.watch_enabled ? '已启用' : '已关闭') +
+      '递归监听，最大层级 ' + result.max_depth);
   }
 
   async function chooseFolder() {
@@ -440,7 +484,10 @@
           '3. 点击列表行可查看「原图 + SVG」叠加预览。\n' +
           '4. 点击「开始生成」，按原图 3 倍分辨率合成，保存为 {文件名}_叠加图.jpg（JPEG 品质 95）。\n' +
           '5. 勾选「输出到叠加图目录」时输出到所选文件夹下的「叠加图」子文件夹；\n' +
-          '   未勾选时输出到原图同目录。已存在时直接覆盖。'
+          '   未勾选时输出到原图同目录。已存在时直接覆盖。\n' +
+          '6. 勾选「启用监听」后递归扫描目录，最大层级 0 表示仅当前目录。\n' +
+          '   新增或变更的数据对稳定后自动合成到各原图所在目录；设置会自动保存。\n' +
+          '7. 监听栏显示监听状态、合成状态及监听目录所在磁盘的剩余空间。'
         );
         break;
       case 'about':

@@ -13,6 +13,7 @@ import base64
 import json
 import logging
 import os
+import shutil
 import threading
 import time
 import uuid
@@ -21,6 +22,7 @@ from pathlib import Path
 import webview
 
 from svgoverlay import VERSION
+from svgoverlay.config import load_settings, save_settings
 from svgoverlay.overlay import build_export_payload, build_preview_payload
 from svgoverlay.pairs import Pair, scan_folder
 
@@ -87,13 +89,27 @@ class OverlayApi:
         self._to_subdir = False
         self._busy = False
         self._cancel = threading.Event()
+        self._settings = load_settings()
+        self._watch_stop = threading.Event()
+        self._watch_wake = threading.Event()
+        self._watch_thread: threading.Thread | None = None
+        self._watch_state = "已关闭"
+        self._compose_state = "空闲"
+        self._stable: dict[str, tuple[int, int]] = {}
+        self._state_lock = threading.Lock()
 
     # —— 初始化 / 扫描 ————————————————————————————————
 
     def init(self) -> dict:
         self._renderer = Renderer(self._window)  # type: ignore[arg-type]
+        self._start_watcher()
         return {
             "version": VERSION,
+            "settings": {
+                "watch_enabled": self._settings.watch_enabled,
+                "max_depth": self._settings.max_depth,
+                "output_subdir": self._settings.output_subdir,
+            },
             # 拖放导航恢复主界面后会重新 init，返回当前文件夹让 UI 自动恢复列表
             "folder": str(self._folder) if self._folder else self._initial_folder,
             "ready": True,
@@ -117,8 +133,16 @@ class OverlayApi:
         if not path.is_dir():
             return {"error": f"不是有效的文件夹：{folder}"}
         path = path.resolve()
-        pairs, stats = scan_folder(path)
-        self._folder, self._pairs, self._stats = path, pairs, stats
+        pairs, stats = scan_folder(
+            path,
+            recursive=self._settings.watch_enabled,
+            max_depth=self._settings.max_depth,
+        )
+        with self._state_lock:
+            self._folder, self._pairs, self._stats = path, pairs, stats
+        self._stable.clear()
+        self._watch_wake.set()
+        self._push_watch_status()
         logger.info("扫描 %s：%s 对有效数据", path, stats["pairs"])
         return {
             "folder": str(path),
@@ -128,6 +152,7 @@ class OverlayApi:
 
     def _row(self, pair: Pair) -> dict:
         return {
+            "key": pair.key,
             "stem": pair.stem,
             "imageName": pair.image.name,
             "svgName": pair.svg.name,
@@ -139,10 +164,10 @@ class OverlayApi:
 
     # —— 预览 ————————————————————————————————————————
 
-    def preview(self, stem: str) -> dict:
-        pair = next((p for p in self._pairs if p.stem == stem), None)
+    def preview(self, key: str) -> dict:
+        pair = next((p for p in self._pairs if p.key == key), None)
         if pair is None:
-            return {"error": f"未找到数据：{stem}"}
+            return {"error": f"未找到数据：{key}"}
         try:
             return build_preview_payload(pair)
         except Exception as exc:  # noqa: BLE001
@@ -171,13 +196,17 @@ class OverlayApi:
             self._push("onLog", {"text": "已请求取消，等待当前文件完成…"})
         return {"ok": True}
 
-    def _generate_worker(self, pairs: list[Pair], to_subdir: bool) -> None:
+    def _generate_worker(
+        self, pairs: list[Pair], to_subdir: bool, automatic: bool = False
+    ) -> None:
         total = len(pairs)
         written = 0
         failed = 0
         cancelled = False
         started = time.monotonic()
         try:
+            self._compose_state = "自动生成中" if automatic else "手动生成中"
+            self._push_watch_status()
             if to_subdir and self._folder is not None:
                 subdir = self._folder / SUBDIR_NAME
                 try:
@@ -189,7 +218,7 @@ class OverlayApi:
                     cancelled = True
                     break
                 self._push("onProgress", {
-                    "index": index, "total": total, "stem": pair.stem,
+                    "index": index, "total": total, "stem": pair.stem, "key": pair.key,
                     "state": "生成中", "output": pair.output.name,
                 })
                 try:
@@ -197,12 +226,13 @@ class OverlayApi:
                         raise RuntimeError("渲染器未初始化")
                     data = self._renderer.render(build_export_payload(pair))
                     output = self._output_path(pair, to_subdir)
+                    output.parent.mkdir(parents=True, exist_ok=True)
                     temp = output.with_name(output.name + ".part")
                     temp.write_bytes(data)
                     os.replace(temp, output)
                     written += 1
                     self._push("onProgress", {
-                        "index": index, "total": total, "stem": pair.stem,
+                        "index": index, "total": total, "stem": pair.stem, "key": pair.key,
                         "state": "已生成", "output": output.name,
                         "bytes": len(data), "written": True,
                     })
@@ -213,14 +243,17 @@ class OverlayApi:
                     failed += 1
                     logger.exception("生成失败：%s", pair.stem)
                     self._push("onProgress", {
-                        "index": index, "total": total, "stem": pair.stem,
+                        "index": index, "total": total, "stem": pair.stem, "key": pair.key,
                         "state": "失败",
                     })
                     self._push("onLog", {"text": f"失败 {pair.stem}：{exc}"})
         finally:
             elapsed = time.monotonic() - started
             self._busy = False
+            self._compose_state = "空闲"
+            self._push_watch_status()
             self._push("onDone", {
+                "automatic": automatic,
                 "total": total,
                 "written": written,
                 "failed": failed,
@@ -232,8 +265,114 @@ class OverlayApi:
     def _output_path(self, pair: Pair, to_subdir: bool) -> Path:
         """输出路径：勾选时输出到所选文件夹下的「叠加图」子目录。"""
         if to_subdir and self._folder is not None:
-            return self._folder / SUBDIR_NAME / pair.output.name
+            return self._folder / SUBDIR_NAME / Path(pair.key).parent / pair.output.name
         return pair.output
+
+    # —— 递归监听与自动合成 ————————————————————————————
+
+    def update_watch_settings(self, enabled: bool, max_depth: int) -> dict:
+        try:
+            depth = max(0, min(32, int(max_depth)))
+            self._settings.watch_enabled = bool(enabled)
+            self._settings.max_depth = depth
+            save_settings(self._settings)
+        except (OSError, ValueError, TypeError) as exc:
+            return {"error": f"保存设置失败：{exc}"}
+        self._stable.clear()
+        self._watch_state = "监听中" if enabled and self._folder else "已关闭"
+        if enabled and not self._folder:
+            self._watch_state = "等待目录"
+        self._watch_wake.set()
+        self._push_watch_status()
+        if self._folder and not self._busy:
+            result = self.load_folder(str(self._folder))
+            self._push("onScanResult", result)
+        return {"ok": True, "watch_enabled": bool(enabled), "max_depth": depth}
+
+    def update_output_setting(self, to_subdir: bool) -> dict:
+        self._settings.output_subdir = bool(to_subdir)
+        try:
+            save_settings(self._settings)
+        except OSError as exc:
+            return {"error": f"保存设置失败：{exc}"}
+        return {"ok": True}
+
+    def _start_watcher(self) -> None:
+        if self._watch_thread and self._watch_thread.is_alive():
+            return
+        self._watch_stop.clear()
+        self._watch_thread = threading.Thread(target=self._watch_worker, daemon=True)
+        self._watch_thread.start()
+
+    def _watch_worker(self) -> None:
+        while not self._watch_stop.is_set():
+            self._watch_wake.wait(2)
+            self._watch_wake.clear()
+            if self._watch_stop.is_set():
+                break
+            folder = self._folder
+            if not self._settings.watch_enabled or folder is None:
+                self._watch_state = "等待目录" if self._settings.watch_enabled else "已关闭"
+                self._push_watch_status()
+                continue
+            self._watch_state = "监听中"
+            self._push_watch_status()
+            if self._busy:
+                continue
+            try:
+                pairs, _ = scan_folder(
+                    folder, recursive=True, max_depth=self._settings.max_depth
+                )
+                pending = []
+                for pair in pairs:
+                    signature = self._pair_signature(pair)
+                    if signature is None:
+                        continue
+                    if self._stable.get(pair.key) != signature:
+                        self._stable[pair.key] = signature
+                        continue
+                    output = pair.output
+                    if output.exists() and output.stat().st_mtime >= max(
+                        pair.image.stat().st_mtime, pair.svg.stat().st_mtime
+                    ):
+                        continue
+                    pending.append(pair)
+                self._stable = {
+                    pair.key: self._stable[pair.key]
+                    for pair in pairs if pair.key in self._stable
+                }
+                if pending and not self._busy:
+                    self._busy = True
+                    self._cancel.clear()
+                    self._push("onAutoStarted", {"total": len(pending)})
+                    self._generate_worker(pending, False, automatic=True)
+            except Exception as exc:  # noqa: BLE001
+                logger.exception("监听扫描失败")
+                self._watch_state = "监听异常"
+                self._push("onLog", {"text": f"监听失败：{exc}"})
+                self._push_watch_status()
+
+    @staticmethod
+    def _pair_signature(pair: Pair) -> tuple[int, int] | None:
+        try:
+            image = pair.image.stat()
+            svg = pair.svg.stat()
+            return (image.st_size + svg.st_size, image.st_mtime_ns + svg.st_mtime_ns)
+        except OSError:
+            return None
+
+    def _push_watch_status(self) -> None:
+        free_mb = None
+        if self._folder is not None:
+            try:
+                free_mb = shutil.disk_usage(self._folder).free // (1024 * 1024)
+            except OSError:
+                pass
+        self._push("onWatchStatus", {
+            "watch": self._watch_state,
+            "compose": self._compose_state,
+            "free_mb": free_mb,
+        })
 
     # —— 浏览器回调 ————————————————————————————————
 
@@ -256,6 +395,8 @@ class OverlayApi:
         return {"ok": True}
 
     def quit(self) -> dict:
+        self._watch_stop.set()
+        self._watch_wake.set()
         if self._window is not None:
             self._window.destroy()
         return {"ok": True}

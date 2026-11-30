@@ -46,6 +46,17 @@
       </div>
     </div>
 
+    <fieldset class="watch-panel">
+      <legend>递归监听与自动合成</legend>
+      <label class="check"><input type="checkbox" id="watch-enabled"><span>启用监听（默认关闭）</span></label>
+      <label class="depth-label" for="max-depth">最大层级</label>
+      <input class="depth-input sunken" id="max-depth" type="number" min="0" max="32" value="5">
+      <span class="watch-hint">0 = 仅当前目录</span>
+      <span class="watch-status">监听：<b id="watch-state">已关闭</b></span>
+      <span class="watch-status">合成：<b id="compose-state">空闲</b></span>
+      <span class="watch-status">磁盘剩余：<b id="disk-free">—</b></span>
+    </fieldset>
+
     <div class="main">
       <fieldset class="group list-panel">
         <legend>数据文件（图片 + 同名 SVG）</legend>

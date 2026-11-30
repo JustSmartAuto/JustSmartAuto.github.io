@@ -25,6 +25,11 @@ class Pair:
     width: int
     height: int
     fmt: str
+    key: str = ""
+
+    def __post_init__(self) -> None:
+        if not self.key:
+            object.__setattr__(self, "key", self.stem)
 
     @property
     def output(self) -> Path:
@@ -50,15 +55,30 @@ def image_extensions() -> set[str]:
     return {ext.lower() for ext in Image.registered_extensions()}
 
 
-def scan_folder(folder: Path) -> tuple[list[Pair], dict]:
-    """扫描文件夹，返回 (有效数据对, 统计信息)。"""
-    files = [p for p in folder.iterdir() if p.is_file()]
+def scan_folder(
+    folder: Path, *, recursive: bool = False, max_depth: int = 5
+) -> tuple[list[Pair], dict]:
+    """扫描文件夹，返回 (有效数据对, 统计信息)；深度 0 表示仅当前目录。"""
+    files: list[Path] = []
+    directories = [(folder, 0)]
+    while directories:
+        current, depth = directories.pop()
+        try:
+            entries = list(current.iterdir())
+        except OSError:
+            continue
+        files.extend(path for path in entries if path.is_file())
+        if recursive and depth < max_depth:
+            directories.extend(
+                (path, depth + 1) for path in entries
+                if path.is_dir() and path.name != "叠加图"
+            )
     exts = image_extensions()
 
-    svg_by_stem: dict[str, Path] = {}
+    svg_by_path: dict[Path, Path] = {}
     for path in files:
         if path.suffix.lower() == ".svg" and path.stem:
-            svg_by_stem.setdefault(path.stem.casefold(), path)
+            svg_by_path.setdefault(path.parent / path.stem.casefold(), path)
 
     images = [
         p for p in files
@@ -69,7 +89,7 @@ def scan_folder(folder: Path) -> tuple[list[Pair], dict]:
     missing_svg = 0
     unreadable = 0
     for image in images:
-        svg = svg_by_stem.get(image.stem.casefold())
+        svg = svg_by_path.get(image.parent / image.stem.casefold())
         if svg is None:
             missing_svg += 1
             continue
@@ -80,9 +100,10 @@ def scan_folder(folder: Path) -> tuple[list[Pair], dict]:
         except (UnidentifiedImageError, OSError, ValueError):
             unreadable += 1
             continue
-        pairs.append(Pair(image.stem, image, svg, width, height, fmt))
+        key = str(image.relative_to(folder).with_suffix(""))
+        pairs.append(Pair(image.stem, image, svg, width, height, fmt, key))
 
-    pairs.sort(key=lambda p: p.stem.casefold())
+    pairs.sort(key=lambda p: p.key.casefold())
     stats = {
         "images": len(images),
         "pairs": len(pairs),

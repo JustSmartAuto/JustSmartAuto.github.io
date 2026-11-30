@@ -208,6 +208,25 @@ img { -webkit-user-drag: none; }
   color: var(--ink);
 }
 
+.watch-panel {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex: 0 0 auto;
+  margin: 0 4px 2px;
+  padding: 8px;
+  border: 1px solid var(--chrome-dark);
+  box-shadow: inset 1px 1px 0 var(--chrome-lighter);
+}
+
+.watch-panel legend { padding: 0 4px; }
+.depth-label { margin-left: 4px; }
+.depth-input { width: 48px; height: 22px; padding: 2px 4px; font: inherit; }
+.watch-hint { color: #505050; font-size: 11px; }
+.watch-status { margin-left: auto; white-space: nowrap; }
+.watch-status + .watch-status { margin-left: 4px; }
+.watch-status b { font-weight: 400; color: var(--title); }
+
 /* ——— 主体面板 ——————————————————————————————— */
 
 .main {
