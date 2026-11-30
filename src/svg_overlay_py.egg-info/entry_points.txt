@@ -1,0 +1,2 @@
+[console_scripts]
+svg-overlay = svgoverlay.app:main

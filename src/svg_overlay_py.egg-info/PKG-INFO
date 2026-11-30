@@ -1,0 +1,10 @@
+Metadata-Version: 2.4
+Name: svg-overlay-py
+Version: 26.11.30.14
+Summary: SvgOverlayPy 叠加图生成器（图片 + 同名 SVG → 3 倍分辨率 JPEG 叠加图）
+Requires-Python: >=3.13
+License-File: LICENSE
+Requires-Dist: pywebview>=5.4
+Requires-Dist: pillow>=10
+Requires-Dist: tkinterdnd2>=0.7.0
+Dynamic: license-file

@@ -19,6 +19,7 @@ import subprocess
 import threading
 import time
 import uuid
+from datetime import datetime
 from pathlib import Path
 
 import webview
@@ -102,6 +103,8 @@ class OverlayApi:
         self._compose_state = "空闲"
         self._stable: dict[str, tuple[int, int]] = {}
         self._state_lock = threading.Lock()
+        self._log_lock = threading.Lock()
+        self._log_hour = ""
 
     # —— 初始化 / 扫描 ————————————————————————————————
 
@@ -210,7 +213,7 @@ class OverlayApi:
     def cancel(self) -> dict:
         if self._busy:
             self._cancel.set()
-            self._push("onLog", {"text": "已请求取消，等待当前文件完成…"})
+            self._log("已请求取消，等待当前文件完成…")
         return {"ok": True}
 
     def _generate_worker(
@@ -229,7 +232,7 @@ class OverlayApi:
                 try:
                     subdir.mkdir(parents=True, exist_ok=True)
                 except OSError as exc:
-                    self._push("onLog", {"text": f"无法创建「{SUBDIR_NAME}」目录：{exc}"})
+                    self._log(f"无法创建「{SUBDIR_NAME}」目录：{exc}")
             for index, pair in enumerate(pairs, 1):
                 if self._cancel.is_set():
                     cancelled = True
@@ -261,9 +264,7 @@ class OverlayApi:
                         "state": "已生成", "output": output.name,
                         "bytes": len(data), "written": True,
                     })
-                    self._push("onLog", {
-                        "text": f"{pair.stem} → {output.name}（{len(data) / 1024:.0f} KB）"
-                    })
+                    self._log(f"{pair.stem} → {output.name}（{len(data) / 1024:.0f} KB）")
                 except Exception as exc:  # noqa: BLE001
                     failed += 1
                     logger.exception("生成失败：%s", pair.stem)
@@ -271,7 +272,7 @@ class OverlayApi:
                         "index": index, "total": total, "stem": pair.stem, "key": pair.key,
                         "state": "失败",
                     })
-                    self._push("onLog", {"text": f"失败 {pair.stem}：{exc}"})
+                    self._log(f"失败 {pair.stem}：{exc}")
         finally:
             elapsed = time.monotonic() - started
             self._busy = False
@@ -405,7 +406,7 @@ class OverlayApi:
             except Exception as exc:  # noqa: BLE001
                 logger.exception("监听扫描失败")
                 self._watch_state = "监听异常"
-                self._push("onLog", {"text": f"监听失败：{exc}"})
+                self._log(f"监听失败：{exc}")
                 self._push_watch_status()
 
     @staticmethod
@@ -477,12 +478,29 @@ class OverlayApi:
                 break
         if target is None:
             return
-        self._push("onLog", {"text": f"拖入：{target}"})
+        self._log(f"拖入：{target}")
         threading.Thread(target=self._drop_worker, args=(target,), daemon=True).start()
 
     def _drop_worker(self, folder: Path) -> None:
         result = self.load_folder(str(folder))
         self._push("onScanResult", result)
+
+    def _log(self, text: str) -> None:
+        now = datetime.now()
+        hour = now.strftime("%Y%m%d_%H")
+        with self._log_lock:
+            reset = bool(self._log_hour and self._log_hour != hour)
+            self._log_hour = hour
+            if self._folder is not None:
+                try:
+                    log_dir = self._folder / "log"
+                    log_dir.mkdir(parents=True, exist_ok=True)
+                    line = f"{now.strftime('%Y-%m-%d %H:%M:%S')} {text}\n"
+                    with (log_dir / f"SvgOverlayPy_{hour}.log").open("a", encoding="utf-8") as stream:
+                        stream.write(line)
+                except OSError as exc:
+                    logger.warning("写入运行日志失败：%s", exc)
+        self._push("onLog", {"text": text, "reset": reset, "hour": hour})
 
     def _push(self, function: str, payload: dict) -> None:
         if self._window is None:
