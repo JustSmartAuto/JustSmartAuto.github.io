@@ -14,6 +14,7 @@ import json
 import logging
 import os
 import shutil
+import subprocess
 import threading
 import time
 import uuid
@@ -25,6 +26,7 @@ from svgoverlay import VERSION
 from svgoverlay.config import load_settings, save_settings
 from svgoverlay.overlay import build_export_payload, build_preview_payload
 from svgoverlay.pairs import Pair, scan_folder
+from svgoverlay.startup import set_startup
 
 SUBDIR_NAME = "叠加图"
 
@@ -90,6 +92,7 @@ class OverlayApi:
         self._busy = False
         self._cancel = threading.Event()
         self._settings = load_settings()
+        self._initial_folder = self._settings.watch_folder
         self._watch_stop = threading.Event()
         self._watch_wake = threading.Event()
         self._watch_thread: threading.Thread | None = None
@@ -109,6 +112,8 @@ class OverlayApi:
                 "watch_enabled": self._settings.watch_enabled,
                 "max_depth": self._settings.max_depth,
                 "output_subdir": self._settings.output_subdir,
+                "watch_folder": self._settings.watch_folder,
+                "startup_enabled": self._settings.startup_enabled,
             },
             # 拖放导航恢复主界面后会重新 init，返回当前文件夹让 UI 自动恢复列表
             "folder": str(self._folder) if self._folder else self._initial_folder,
@@ -140,6 +145,11 @@ class OverlayApi:
         )
         with self._state_lock:
             self._folder, self._pairs, self._stats = path, pairs, stats
+        self._settings.watch_folder = str(path)
+        try:
+            save_settings(self._settings)
+        except OSError as exc:
+            logger.warning("保存监听目录失败：%s", exc)
         self._stable.clear()
         self._watch_wake.set()
         self._push_watch_status()
@@ -296,6 +306,18 @@ class OverlayApi:
         except OSError as exc:
             return {"error": f"保存设置失败：{exc}"}
         return {"ok": True}
+
+    def update_startup_setting(self, enabled: bool) -> dict:
+        previous = self._settings.startup_enabled
+        try:
+            set_startup(bool(enabled))
+            self._settings.startup_enabled = bool(enabled)
+            save_settings(self._settings)
+        except (OSError, subprocess.SubprocessError) as exc:
+            self._settings.startup_enabled = previous
+            logger.exception("设置开机启动失败")
+            return {"error": f"设置开机启动失败：{exc}", "enabled": previous}
+        return {"ok": True, "enabled": bool(enabled)}
 
     def _start_watcher(self) -> None:
         if self._watch_thread and self._watch_thread.is_alive():

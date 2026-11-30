@@ -375,7 +375,7 @@ wheels = [
 
 [[package]]
 name = "svg-overlay-py"
-version = "26.11.4.1"
+version = "26.11.30.14"
 source = { editable = "." }
 dependencies = [
     { name = "pillow" },

@@ -13,6 +13,7 @@
     preview: null,
   };
 
+  const splashStartedAt = performance.now();
   let apiReady = false;
   const bridge = () => window.pywebview.api;
 
@@ -39,12 +40,19 @@
         $('watch-enabled').checked = info.settings.watch_enabled;
         $('max-depth').value = info.settings.max_depth;
         $('output-subdir').checked = info.settings.output_subdir;
+        $('startup-enabled').checked = info.settings.startup_enabled;
+        $('watch-folder').textContent = '监听目录：' + (info.settings.watch_folder || '未设置');
       }
       log('就绪：把文件夹拖入窗口，或点击「打开文件夹…」');
       setStatus('就绪');
       if (info && info.folder) await loadFolder(info.folder);
     } catch (err) {
       setStatus('初始化失败：' + err);
+    } finally {
+      const remaining = Math.max(0, 3000 - (performance.now() - splashStartedAt));
+      window.setTimeout(() => {
+        $('splash').hidden = true;
+      }, remaining);
     }
   }
 
@@ -66,6 +74,7 @@
     state.folder = result.folder;
     state.pairs = result.pairs || [];
     $('folder-path').textContent = result.folder;
+    $('watch-folder').textContent = '监听目录：' + result.folder;
     renderRows();
     updateStats(result.stats || {});
     $('btn-generate').disabled = state.busy || state.pairs.length === 0;
@@ -352,6 +361,8 @@
     $('btn-generate').addEventListener('click', generate);
     $('btn-cancel').addEventListener('click', cancel);
     $('btn-open').addEventListener('click', openOutput);
+    $('btn-watch-folder').addEventListener('click', chooseFolder);
+    $('startup-enabled').addEventListener('change', saveStartupSetting);
     $('watch-enabled').addEventListener('change', saveWatchSettings);
     $('max-depth').addEventListener('change', saveWatchSettings);
     $('output-subdir').addEventListener('change', async (event) => {
@@ -399,6 +410,28 @@
       window.addEventListener('resize', fitFrame);
     }
     window.addEventListener('resize', fitFrame);
+  }
+
+  async function saveStartupSetting(event) {
+    const checkbox = event.target;
+    checkbox.disabled = true;
+    try {
+      const result = await bridge().update_startup_setting(checkbox.checked);
+      if (result.error) {
+        checkbox.checked = result.enabled;
+        log(result.error);
+        setStatus(result.error);
+        return;
+      }
+      checkbox.checked = result.enabled;
+      const message = result.enabled
+        ? '已创建开机启动快捷方式，下次登录将最小化启动'
+        : '已取消开机静默自启动';
+      log(message);
+      setStatus(message);
+    } finally {
+      checkbox.disabled = false;
+    }
   }
 
   async function saveWatchSettings() {
@@ -487,7 +520,9 @@
           '   未勾选时输出到原图同目录。已存在时直接覆盖。\n' +
           '6. 勾选「启用监听」后递归扫描目录，最大层级 0 表示仅当前目录。\n' +
           '   新增或变更的数据对稳定后自动合成到各原图所在目录；设置会自动保存。\n' +
-          '7. 监听栏显示监听状态、合成状态及监听目录所在磁盘的剩余空间。'
+          '7. 监听栏显示监听状态、合成状态及监听目录所在磁盘的剩余空间。\n' +
+          '8. 「设置监听目录…」会持久化目录，下次启动自动恢复。\n' +
+          '9. 勾选「设置开机静默自启动」会在 shell:startup 创建快捷方式，登录后最小化启动。'
         );
         break;
       case 'about':

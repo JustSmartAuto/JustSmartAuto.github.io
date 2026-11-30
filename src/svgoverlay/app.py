@@ -35,6 +35,7 @@ def parse_args(argv=None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(prog=APP_NAME, description=__doc__)
     parser.add_argument("--folder", type=Path, default=None,
                         help="启动时载入的文件夹（也可拖入或从界面选择）")
+    parser.add_argument("--silent", action="store_true", help="启动后最小化窗口（用于开机静默启动）")
     parser.add_argument("-v", "--verbose", action="store_true", help="开启调试日志与开发者工具")
     return parser.parse_args(argv)
 
@@ -68,7 +69,7 @@ def main(argv=None) -> None:
     )
 
     api = OverlayApi()
-    api._initial_folder = str(args.folder) if args.folder else ""
+    api._initial_folder = str(args.folder) if args.folder else api._initial_folder
     icon = make_ico(assets_dir() / "overlay_icon.png")
     index = index_html()
     window = webview.create_window(
@@ -106,6 +107,8 @@ def main(argv=None) -> None:
     def on_shown() -> None:
         try:
             set_app_id(APP_NAME)
+            if args.silent:
+                window.minimize()
         except Exception:  # noqa: BLE001
             logger.exception("窗口初始化失败")
 

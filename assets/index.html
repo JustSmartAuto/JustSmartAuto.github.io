@@ -9,12 +9,15 @@
   <link rel="stylesheet" href="app.css">
 </head>
 <body>
+<div class="splash" id="splash" role="status" aria-label="正在加载">
+  <img src="justsmart.png" alt="JustSmart 捷思智能">
+</div>
 <div class="app">
   <section class="win">
     <div class="caption">
       <img class="caption-icon" src="overlay_icon.png" alt="">
       <span class="caption-title">SvgOverlayPy 叠加图生成器</span>
-      <span class="caption-version" id="caption-version">v26.11.4.1</span>
+      <span class="caption-version" id="caption-version">v26.11.30.14</span>
     </div>
 
     <nav class="menubar">
@@ -48,6 +51,7 @@
 
     <fieldset class="watch-panel">
       <legend>递归监听与自动合成</legend>
+      <button type="button" class="btn" id="btn-watch-folder">设置监听目录…</button>
       <label class="check"><input type="checkbox" id="watch-enabled"><span>启用监听（默认关闭）</span></label>
       <label class="depth-label" for="max-depth">最大层级</label>
       <input class="depth-input sunken" id="max-depth" type="number" min="0" max="32" value="5">
@@ -55,6 +59,8 @@
       <span class="watch-status">监听：<b id="watch-state">已关闭</b></span>
       <span class="watch-status">合成：<b id="compose-state">空闲</b></span>
       <span class="watch-status">磁盘剩余：<b id="disk-free">—</b></span>
+      <label class="check"><input type="checkbox" id="startup-enabled"><span>设置开机静默自启动</span></label>
+      <div class="watch-folder sunken" id="watch-folder">监听目录：未设置</div>
     </fieldset>
 
     <div class="main">

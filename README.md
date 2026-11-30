@@ -1,5 +1,7 @@
 # SvgOverlayPy — SVG 叠加图生成器（图片 + 同名 SVG）
 
+当前版本：**26.11.30.14**（版本号按编码时间命名）。
+
 把检测相机输出的「底图 + 标注 SVG」合成为一张**高分辨率叠加图**：按原图 **3 倍 DPI**
 栅格化 SVG 文字与图形，输出 `{文件名}_叠加图.jpg`（JPEG 品质 95），方便肉眼核对
 焊缝检测的 NG 标注。
@@ -29,7 +31,9 @@
 3. 程序每 2 秒扫描一次。图片与同名 SVG 的大小、修改时间连续稳定后，自动按 3 倍分辨率合成到**各原图所在目录**，文件名为 `{文件名}_叠加图.jpg`。
 4. 输出文件新于图片和 SVG 时自动跳过；输入文件变更后会重新生成。手动生成与自动合成不会同时执行。
 5. 界面实时显示**监听状态**、**合成状态**和监听目录所在磁盘的**剩余空间（MB）**。
-6. 监听开关、最大层级和手动输出目录选项保存到 `%APPDATA%\SvgOverlayPy\config.json`，下次启动自动恢复；无法读取配置时使用默认值。
+6. 点击「设置监听目录…」选择并保存监听目录；通过「打开文件夹…」或拖放载入目录时也会更新该设置。
+7. 监听开关、监听目录、最大层级和手动输出目录选项保存到 `%APPDATA%\SvgOverlayPy\config.json`，下次启动自动恢复；无法读取配置时使用默认值。
+8. 勾选「设置开机静默自启动」后，程序在当前用户的 `shell:startup` 目录创建 `SvgOverlayPy.lnk`；Windows 登录后程序以 `--silent` 参数启动并自动最小化。取消勾选会删除该快捷方式。
 
 ## 生成规则
 
@@ -45,6 +49,8 @@
 - **叠加预览**：原图 + SVG 叠加效果实时预览，「叠加层」复选框可单独查看底图
 - **开始生成 / 取消**：批量生成，进度条与逐条日志实时反馈
 - **递归监听与自动合成**：可开关、可设置最大层级；显示监听、合成与磁盘剩余空间状态
+- **启动加载画面**：初始化期间居中显示 JustSmart Logo，至少展示 3 秒
+- **开机静默自启动**：通过启动目录快捷方式在登录后最小化运行
 - **打开输出目录**：在资源管理器中打开当前文件夹
 - 菜单：文件（打开 / 重新扫描 / 打开输出目录 / 退出）、帮助（使用说明 / 关于）
 
@@ -57,6 +63,16 @@ uv run svg-overlay --folder D:/pics  # 启动时直接载入文件夹
 uv run svg-overlay -v                # 调试日志 + 开发者工具
 uv run python build_exe.py           # PyInstaller 打包 dist/SvgOverlayPy_{yyyyMMddHHmmss}.exe
 ```
+
+### 监听自动合成测试
+
+先在软件中打开一个测试目录并启用监听，再运行：
+
+```bash
+uv run python tests/watch_auto_overlay.py D:/SvgOverlayWatch
+```
+
+脚本使用 `assets/_NG_01246.bmp` 和同名 SVG，默认以 **1 Hz** 生成 10 对带时间戳的数据，并实时打印每张自动叠加图的生成结果与耗时；全部完成后返回退出码 0，超时或文件缺失时返回 1。可用 `--count`、`--interval`、`--timeout` 和 `--prefix` 调整测试参数，Ctrl+C 可提前结束。
 
 - 依赖 Python 3.13+；Windows 下需要 WebView2 Runtime（Win10/11 一般已内置）
 - 拖放通过 Win32 `WM_DROPFILES` 实现（关闭了 WebView2 内置拖放），可拿到完整文件路径
@@ -73,6 +89,8 @@ uv run python build_exe.py           # PyInstaller 打包 dist/SvgOverlayPy_{yyy
 | `src/svgoverlay/overlay.py` | 载荷准备：底图 dataURL、SVG 重写（3× / 剥离底图引用） |
 | `src/svgoverlay/api.py` | pywebview JS API：扫描 / 预览 / 生成 / 递归监听 / 状态推送 |
 | `src/svgoverlay/config.py` | 用户配置读取与原子持久化 |
+| `src/svgoverlay/startup.py` | 创建 / 删除开机静默启动快捷方式 |
+| `tests/watch_auto_overlay.py` | 1 Hz 示例数据生成与自动合成观察脚本 |
 | `src/svgoverlay/win32ui.py` | Win32：WM_DROPFILES 拖放、窗口图标 |
 | `src/svgoverlay/app.py` | 入口（参数解析 / 事件挂接） |
 | `index.html` | 项目介绍页（GitHub Pages 可直接用） |

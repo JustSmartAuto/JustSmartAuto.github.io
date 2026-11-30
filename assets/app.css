@@ -23,6 +23,21 @@ body {
 
 img { -webkit-user-drag: none; }
 
+.splash {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: #fff;
+}
+
+.splash img {
+  width: min(320px, 55vw, 55vh);
+  height: auto;
+}
+
 .app {
   height: 100%;
   padding: 8px;
@@ -213,6 +228,7 @@ img { -webkit-user-drag: none; }
   align-items: center;
   gap: 10px;
   flex: 0 0 auto;
+  flex-wrap: wrap;
   margin: 0 4px 2px;
   padding: 8px;
   border: 1px solid var(--chrome-dark);
@@ -226,6 +242,14 @@ img { -webkit-user-drag: none; }
 .watch-status { margin-left: auto; white-space: nowrap; }
 .watch-status + .watch-status { margin-left: 4px; }
 .watch-status b { font-weight: 400; color: var(--title); }
+.watch-folder {
+  flex: 1 0 100%;
+  min-width: 0;
+  padding: 3px 6px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 
 /* ——— 主体面板 ——————————————————————————————— */
 

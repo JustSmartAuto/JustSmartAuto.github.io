@@ -123,7 +123,7 @@
     <div class="caption">
       <img src="assets/overlay_icon.png" alt="logo">
       <span>SvgOverlayPy 叠加图生成器 — SvgOverlayPy.exe</span>
-      <span class="ver">v26.11.4.1</span>
+      <span class="ver">v26.11.30.14</span>
     </div>
     <div class="body">
       <h1>SvgOverlayPy — SVG 叠加图生成器</h1>
@@ -172,7 +172,11 @@
           </div>
           <div class="card">
             <h3>状态与设置持久化</h3>
-            <p>界面显示监听状态、合成状态和磁盘剩余空间（MB）；开关、层级与输出选项自动保存到用户配置文件。</p>
+            <p>界面显示监听状态、合成状态和磁盘剩余空间（MB）；监听目录、开关、层级与输出选项自动保存。</p>
+          </div>
+          <div class="card">
+            <h3>开机静默自启动</h3>
+            <p>可选在 shell:startup 创建快捷方式，Windows 登录后自动以最小化窗口运行；启动时显示 3 秒 JustSmart 加载画面。</p>
           </div>
         </div>
       </fieldset>
@@ -182,9 +186,10 @@
         <p class="lead" style="margin-bottom:0">
           选择目录后勾选「启用监听」，并设置最大层级（0 仅当前目录，1 包含下一级子目录，默认 5，最大 32）。
           程序每 2 秒扫描一次，图片与同名 SVG 连续稳定后自动合成到各原图所在目录；输出新于输入时跳过。
-          「叠加图」目录不参与扫描。监听开关、最大层级及手动输出选项保存到
+          「叠加图」目录不参与扫描。监听开关、监听目录、最大层级及手动输出选项保存到
           <code>%APPDATA%\SvgOverlayPy\config.json</code>，下次启动自动恢复。
           界面监听栏实时显示监听状态、合成状态和监听目录所在磁盘剩余空间（MB）。
+          勾选「设置开机静默自启动」会在 <code>shell:startup</code> 创建快捷方式，登录后最小化启动。
         </p>
       </fieldset>
 
