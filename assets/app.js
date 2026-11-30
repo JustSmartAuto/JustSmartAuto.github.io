@@ -41,6 +41,11 @@
         $('max-depth').value = info.settings.max_depth;
         $('output-subdir').checked = info.settings.output_subdir;
         $('startup-enabled').checked = info.settings.startup_enabled;
+        $('output-format').value = info.settings.output_format;
+        $('jpeg-quality').value = info.settings.jpeg_quality;
+        $('jpeg-quality').disabled = info.settings.output_format !== 'jpg';
+        $('status-right').textContent = info.settings.output_format.toUpperCase() +
+          (info.settings.output_format === 'jpg' ? ' · 品质 ' + info.settings.jpeg_quality + '%' : ' · 无损');
         $('watch-folder').textContent = '监听目录：' + (info.settings.watch_folder || '未设置');
       }
       log('就绪：把文件夹拖入窗口，或点击「打开文件夹…」');
@@ -217,7 +222,8 @@
     setBusy(true);
     $('progress-fill').style.width = '0%';
     $('progress-text').textContent = '0 / ' + result.total;
-    log('开始生成 ' + result.total + ' 个文件（3 倍分辨率 · JPEG 品质 95% · 输出到「' +
+    log('开始生成 ' + result.total + ' 个文件（3 倍分辨率 · ' +
+      $('output-format').value.toUpperCase() + ' · 输出到「' +
       (result.subdir ? '叠加图/' : './') + '」）');
   }
 
@@ -335,7 +341,8 @@
         ctx.drawImage(base, 0, 0, canvas.width, canvas.height);
         ctx.drawImage(overlay, 0, 0, canvas.width, canvas.height);
 
-        const dataUrl = canvas.toDataURL('image/jpeg', payload.quality || 0.95);
+        const mime = payload.format === 'jpg' ? 'image/jpeg' : 'image/png';
+        const dataUrl = canvas.toDataURL(mime, payload.quality || 0.95);
         await bridge().render_result(token, dataUrl, null);
       } catch (err) {
         const message = (err && err.message) ? err.message : String(err);
@@ -365,6 +372,8 @@
     $('startup-enabled').addEventListener('change', saveStartupSetting);
     $('watch-enabled').addEventListener('change', saveWatchSettings);
     $('max-depth').addEventListener('change', saveWatchSettings);
+    $('output-format').addEventListener('change', saveFormatSettings);
+    $('jpeg-quality').addEventListener('change', saveFormatSettings);
     $('output-subdir').addEventListener('change', async (event) => {
       const result = await bridge().update_output_setting(event.target.checked);
       if (result && result.error) log(result.error);
@@ -410,6 +419,22 @@
       window.addEventListener('resize', fitFrame);
     }
     window.addEventListener('resize', fitFrame);
+  }
+
+  async function saveFormatSettings() {
+    const format = $('output-format').value;
+    const result = await bridge().update_format_settings(format, Number($('jpeg-quality').value));
+    if (result.error) {
+      log(result.error);
+      setStatus(result.error);
+      return;
+    }
+    $('jpeg-quality').value = result.jpeg_quality;
+    $('jpeg-quality').disabled = format !== 'jpg';
+    $('status-right').textContent = format.toUpperCase() +
+      (format === 'jpg' ? ' · 品质 ' + result.jpeg_quality + '%' : ' · 无损');
+    log('输出设置：' + format.toUpperCase() +
+      (format === 'jpg' ? '，品质 ' + result.jpeg_quality : ''));
   }
 
   async function saveStartupSetting(event) {
@@ -515,7 +540,8 @@
           '1. 把图片文件夹拖入窗口，或点击「打开文件夹…」。\n' +
           '2. 同名 SVG 与图片配对：如 _NG_01246.bmp ↔ _NG_01246.svg。\n' +
           '3. 点击列表行可查看「原图 + SVG」叠加预览。\n' +
-          '4. 点击「开始生成」，按原图 3 倍分辨率合成，保存为 {文件名}_叠加图.jpg（JPEG 品质 95）。\n' +
+          '4. 选择 JPG、BMP 或 PNG；JPG 品质可设为 1–100。设置自动保存。\n' +
+          '   点击「开始生成」，按原图 3 倍分辨率保存为 {文件名}_叠加图.格式。\n' +
           '5. 勾选「输出到叠加图目录」时输出到所选文件夹下的「叠加图」子文件夹；\n' +
           '   未勾选时输出到原图同目录。已存在时直接覆盖。\n' +
           '6. 勾选「启用监听」后递归扫描目录，最大层级 0 表示仅当前目录。\n' +

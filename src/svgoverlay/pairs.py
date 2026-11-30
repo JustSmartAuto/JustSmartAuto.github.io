@@ -38,7 +38,10 @@ class Pair:
 
     @property
     def output_exists(self) -> bool:
-        return self.output.exists()
+        return any(self.output_for(extension).exists() for extension in ("jpg", "bmp", "png"))
+
+    def output_for(self, extension: str) -> Path:
+        return self.image.with_name(f"{self.image.stem}_叠加图.{extension}")
 
 
 def upright_size(im: Image.Image) -> tuple[int, int]:
@@ -82,7 +85,7 @@ def scan_folder(
 
     images = [
         p for p in files
-        if p.suffix.lower() in exts and not p.name.endswith(OUTPUT_SUFFIX)
+        if p.suffix.lower() in exts and not p.stem.endswith("_叠加图")
     ]
 
     pairs: list[Pair] = []

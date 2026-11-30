@@ -51,7 +51,7 @@ def main() -> int:
             svg.write_text(
                 svg_template.replace(SAMPLE_IMAGE.name, image.name), encoding="utf-8"
             )
-            outputs[target / f"{stem}_叠加图.jpg"] = time.monotonic()
+            outputs[target / f"{stem}_叠加图"] = time.monotonic()
             print(f"[{index:02d}/{args.count}] 已写入 {image.name} + {svg.name}", flush=True)
             if index < args.count:
                 next_write = started + index * args.interval
@@ -59,15 +59,22 @@ def main() -> int:
 
         deadline = time.monotonic() + args.timeout
         while len(completed) < len(outputs) and time.monotonic() < deadline:
-            for output, created_at in outputs.items():
-                if output in completed or not output.is_file():
+            for output_base, created_at in outputs.items():
+                if output_base in completed:
+                    continue
+                output = next(
+                    (output_base.with_suffix(f".{extension}") for extension in ("jpg", "bmp", "png")
+                     if output_base.with_suffix(f".{extension}").is_file()),
+                    None,
+                )
+                if output is None:
                     continue
                 try:
                     size = output.stat().st_size
                 except OSError:
                     continue
                 if size > 0:
-                    completed.add(output)
+                    completed.add(output_base)
                     elapsed = time.monotonic() - created_at
                     print(f"  自动合成成功：{output.name}（{size / 1024:.0f} KB，{elapsed:.1f} 秒）", flush=True)
             if len(completed) < len(outputs):

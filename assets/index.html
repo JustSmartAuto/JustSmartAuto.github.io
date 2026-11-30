@@ -9,8 +9,10 @@
   <link rel="stylesheet" href="app.css">
 </head>
 <body>
-<div class="splash" id="splash" role="status" aria-label="正在加载">
+<div class="splash" id="splash" role="status" aria-label="软件正在启动">
   <img src="justsmart.png" alt="JustSmart 捷思智能">
+  <div class="splash-text">软件正在启动...</div>
+  <div class="splash-progress" aria-hidden="true"><div class="splash-progress-fill"></div></div>
 </div>
 <div class="app">
   <section class="win">
@@ -39,6 +41,10 @@
     <div class="toolbar">
       <button type="button" class="btn" id="btn-choose">打开文件夹…</button>
       <label class="check"><input type="checkbox" id="output-subdir" checked><span>输出到叠加图目录</span></label>
+      <label for="output-format">格式</label>
+      <select id="output-format"><option value="jpg">JPG</option><option value="bmp">BMP</option><option value="png">PNG</option></select>
+      <label for="jpeg-quality">JPG 品质</label>
+      <input class="quality-input sunken" id="jpeg-quality" type="number" min="1" max="100" value="95">
       <button type="button" class="btn" id="btn-drop">拖入文件夹</button>
       <button type="button" class="btn" id="btn-generate" disabled>开始生成</button>
       <button type="button" class="btn" id="btn-cancel" disabled>取消</button>

@@ -16,6 +16,8 @@ class Settings:
     output_subdir: bool = True
     watch_folder: str = ""
     startup_enabled: bool = False
+    output_format: str = "jpg"
+    jpeg_quality: int = 95
 
 
 def config_path() -> Path:
@@ -32,6 +34,9 @@ def load_settings() -> Settings:
             output_subdir=bool(data.get("output_subdir", True)),
             watch_folder=str(data.get("watch_folder", "")),
             startup_enabled=bool(data.get("startup_enabled", False)),
+            output_format=data.get("output_format", "jpg")
+            if data.get("output_format", "jpg") in ("jpg", "bmp", "png") else "jpg",
+            jpeg_quality=max(1, min(100, int(data.get("jpeg_quality", 95)))),
         )
     except (OSError, ValueError, TypeError, json.JSONDecodeError):
         return Settings()
@@ -46,6 +51,8 @@ def save_settings(settings: Settings) -> None:
         "output_subdir": settings.output_subdir,
         "watch_folder": settings.watch_folder,
         "startup_enabled": settings.startup_enabled,
+        "output_format": settings.output_format,
+        "jpeg_quality": settings.jpeg_quality,
     }, ensure_ascii=False, indent=2)
     fd, temp_name = tempfile.mkstemp(prefix="config-", suffix=".tmp", dir=path.parent)
     try:

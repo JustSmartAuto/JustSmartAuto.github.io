@@ -10,6 +10,7 @@
 from __future__ import annotations
 
 import base64
+import io
 import json
 import logging
 import os
@@ -21,6 +22,7 @@ import uuid
 from pathlib import Path
 
 import webview
+from PIL import Image
 
 from svgoverlay import VERSION
 from svgoverlay.config import load_settings, save_settings
@@ -70,8 +72,8 @@ class Renderer:
             if holder.get("error"):
                 raise RuntimeError(str(holder["error"]))
             data_url = holder.get("data") or ""
-            if not data_url.startswith("data:image/jpeg;base64,"):
-                raise RuntimeError("浏览器未返回 JPEG 数据")
+            if not data_url.startswith(("data:image/jpeg;base64,", "data:image/png;base64,")):
+                raise RuntimeError("浏览器未返回有效的图片数据")
             return base64.b64decode(data_url.split(",", 1)[1])
         finally:
             with self._lock:
@@ -114,6 +116,8 @@ class OverlayApi:
                 "output_subdir": self._settings.output_subdir,
                 "watch_folder": self._settings.watch_folder,
                 "startup_enabled": self._settings.startup_enabled,
+                "output_format": self._settings.output_format,
+                "jpeg_quality": self._settings.jpeg_quality,
             },
             # 拖放导航恢复主界面后会重新 init，返回当前文件夹让 UI 自动恢复列表
             "folder": str(self._folder) if self._folder else self._initial_folder,
@@ -168,7 +172,7 @@ class OverlayApi:
             "svgName": pair.svg.name,
             "format": pair.fmt,
             "size": f"{pair.width}×{pair.height}",
-            "outputName": pair.output.name,
+            "outputName": self._output_path(pair, False).name,
             "outputExists": pair.output_exists,
         }
 
@@ -179,7 +183,10 @@ class OverlayApi:
         if pair is None:
             return {"error": f"未找到数据：{key}"}
         try:
-            return build_preview_payload(pair)
+            payload = build_preview_payload(pair)
+            payload["outputName"] = self._output_path(pair, False).name
+            payload["outputExists"] = pair.output_exists
+            return payload
         except Exception as exc:  # noqa: BLE001
             logger.exception("预览失败：%s", pair.stem)
             return {"error": f"预览失败：{exc}"}
@@ -234,7 +241,15 @@ class OverlayApi:
                 try:
                     if self._renderer is None:
                         raise RuntimeError("渲染器未初始化")
-                    data = self._renderer.render(build_export_payload(pair))
+                    payload = build_export_payload(pair)
+                    payload["format"] = self._settings.output_format
+                    payload["quality"] = self._settings.jpeg_quality / 100
+                    data = self._renderer.render(payload)
+                    if self._settings.output_format == "bmp":
+                        with Image.open(io.BytesIO(data)) as rendered:
+                            buffer = io.BytesIO()
+                            rendered.convert("RGB").save(buffer, format="BMP")
+                            data = buffer.getvalue()
                     output = self._output_path(pair, to_subdir)
                     output.parent.mkdir(parents=True, exist_ok=True)
                     temp = output.with_name(output.name + ".part")
@@ -274,9 +289,10 @@ class OverlayApi:
 
     def _output_path(self, pair: Pair, to_subdir: bool) -> Path:
         """输出路径：勾选时输出到所选文件夹下的「叠加图」子目录。"""
+        output = pair.output_for(self._settings.output_format)
         if to_subdir and self._folder is not None:
-            return self._folder / SUBDIR_NAME / Path(pair.key).parent / pair.output.name
-        return pair.output
+            return self._folder / SUBDIR_NAME / Path(pair.key).parent / output.name
+        return output
 
     # —— 递归监听与自动合成 ————————————————————————————
 
@@ -306,6 +322,24 @@ class OverlayApi:
         except OSError as exc:
             return {"error": f"保存设置失败：{exc}"}
         return {"ok": True}
+
+    def update_format_settings(self, output_format: str, jpeg_quality: int) -> dict:
+        if output_format not in ("jpg", "bmp", "png"):
+            return {"error": "不支持的输出格式"}
+        try:
+            self._settings.output_format = output_format
+            self._settings.jpeg_quality = max(1, min(100, int(jpeg_quality)))
+            save_settings(self._settings)
+        except (OSError, ValueError, TypeError) as exc:
+            return {"error": f"保存输出设置失败：{exc}"}
+        if self._folder and not self._busy:
+            result = self.load_folder(str(self._folder))
+            self._push("onScanResult", result)
+        return {
+            "ok": True,
+            "output_format": output_format,
+            "jpeg_quality": self._settings.jpeg_quality,
+        }
 
     def update_startup_setting(self, enabled: bool) -> dict:
         previous = self._settings.startup_enabled
@@ -353,7 +387,7 @@ class OverlayApi:
                     if self._stable.get(pair.key) != signature:
                         self._stable[pair.key] = signature
                         continue
-                    output = pair.output
+                    output = self._output_path(pair, False)
                     if output.exists() and output.stat().st_mtime >= max(
                         pair.image.stat().st_mtime, pair.svg.stat().st_mtime
                     ):

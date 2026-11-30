@@ -129,7 +129,7 @@
       <h1>SvgOverlayPy — SVG 叠加图生成器</h1>
       <p class="lead">
         把检测相机输出的<b>「底图 + 同名标注 SVG」</b>合成为一张高分辨率叠加图：
-        按原图 <b>3 倍 DPI</b> 栅格化，保存为 <b>{文件名}_叠加图.jpg</b>（JPEG 品质 95），
+        按原图 <b>3 倍 DPI</b> 栅格化，保存为 <b>JPG / BMP / PNG</b>（JPG 品质可设置），
         方便肉眼核对焊缝检测 NG 标注。Windows 95 风格界面，基于 pywebview / WebView2 渲染。
       </p>
 
@@ -139,7 +139,7 @@
       <fieldset>
         <legend>数据规则</legend>
         <p class="flow">
-          <span class="step">图片（格式不限）</span><span class="arrow">+</span><span class="step">同名 .svg</span><span class="arrow">→</span><span class="step">{文件名}_叠加图.jpg（3× · 品质 95）</span>
+          <span class="step">图片（格式不限）</span><span class="arrow">+</span><span class="step">同名 .svg</span><span class="arrow">→</span><span class="step">{文件名}_叠加图.jpg/.bmp/.png（3×）</span>
         </p>
         <p class="lead" style="margin-bottom:0">
           直接把文件夹<b>拖入窗口</b>即可扫描配对（主名不区分大小写）；没有 SVG 配对的图片不计入，
