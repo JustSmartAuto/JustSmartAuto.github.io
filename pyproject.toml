@@ -1,6 +1,6 @@
 [project]
 name = "svg-overlay-py"
-version = "26.11.30.14"
+version = "26.12.03.18"
 description = "SvgOverlayPy 叠加图生成器（图片 + 同名 SVG → 3 倍分辨率 JPEG 叠加图）"
 requires-python = ">=3.13"
 dependencies = [
