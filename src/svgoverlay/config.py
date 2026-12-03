@@ -18,6 +18,7 @@ class Settings:
     startup_enabled: bool = False
     output_format: str = "jpg"
     jpeg_quality: int = 95
+    text_scale: float = 1.0
 
 
 def config_path() -> Path:
@@ -37,6 +38,7 @@ def load_settings() -> Settings:
             output_format=data.get("output_format", "jpg")
             if data.get("output_format", "jpg") in ("jpg", "bmp", "png") else "jpg",
             jpeg_quality=max(1, min(100, int(data.get("jpeg_quality", 95)))),
+            text_scale=max(1.0, min(4.0, float(data.get("text_scale", 1.0)))),
         )
     except (OSError, ValueError, TypeError, json.JSONDecodeError):
         return Settings()
@@ -53,6 +55,7 @@ def save_settings(settings: Settings) -> None:
         "startup_enabled": settings.startup_enabled,
         "output_format": settings.output_format,
         "jpeg_quality": settings.jpeg_quality,
+        "text_scale": settings.text_scale,
     }, ensure_ascii=False, indent=2)
     fd, temp_name = tempfile.mkstemp(prefix="config-", suffix=".tmp", dir=path.parent)
     try:

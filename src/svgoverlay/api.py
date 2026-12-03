@@ -121,6 +121,7 @@ class OverlayApi:
                 "startup_enabled": self._settings.startup_enabled,
                 "output_format": self._settings.output_format,
                 "jpeg_quality": self._settings.jpeg_quality,
+                "text_scale": self._settings.text_scale,
             },
             # 拖放导航恢复主界面后会重新 init，返回当前文件夹让 UI 自动恢复列表
             "folder": str(self._folder) if self._folder else self._initial_folder,
@@ -187,6 +188,7 @@ class OverlayApi:
             return {"error": f"未找到数据：{key}"}
         try:
             payload = build_preview_payload(pair)
+            payload["textScale"] = self._settings.text_scale
             payload["outputName"] = self._output_path(pair, False).name
             payload["outputExists"] = pair.output_exists
             return payload
@@ -247,6 +249,7 @@ class OverlayApi:
                     payload = build_export_payload(pair)
                     payload["format"] = self._settings.output_format
                     payload["quality"] = self._settings.jpeg_quality / 100
+                    payload["textScale"] = self._settings.text_scale
                     data = self._renderer.render(payload)
                     if self._settings.output_format == "bmp":
                         with Image.open(io.BytesIO(data)) as rendered:
@@ -341,6 +344,16 @@ class OverlayApi:
             "output_format": output_format,
             "jpeg_quality": self._settings.jpeg_quality,
         }
+
+    def update_text_scale(self, text_scale: float) -> dict:
+        previous = self._settings.text_scale
+        try:
+            self._settings.text_scale = max(1.0, min(4.0, float(text_scale)))
+            save_settings(self._settings)
+        except (OSError, ValueError, TypeError) as exc:
+            self._settings.text_scale = previous
+            return {"error": f"保存文字倍率失败：{exc}"}
+        return {"ok": True, "text_scale": self._settings.text_scale}
 
     def update_startup_setting(self, enabled: bool) -> dict:
         previous = self._settings.startup_enabled

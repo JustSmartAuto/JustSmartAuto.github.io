@@ -43,6 +43,7 @@
         $('startup-enabled').checked = info.settings.startup_enabled;
         $('output-format').value = info.settings.output_format;
         $('jpeg-quality').value = info.settings.jpeg_quality;
+        $('text-scale').value = info.settings.text_scale;
         $('jpeg-quality').disabled = info.settings.output_format !== 'jpg';
         $('status-right').textContent = info.settings.output_format.toUpperCase() +
           (info.settings.output_format === 'jpg' ? ' · 品质 ' + info.settings.jpeg_quality + '%' : ' · 无损');
@@ -160,19 +161,27 @@
     showPreview(payload);
   }
 
-  function showPreview(payload) {
+  async function showPreview(payload) {
     state.preview = payload;
-    $('img-base').src = payload.imageUrl;
-    $('img-svg').src = payload.svgUrl;
-    $('img-svg').hidden = !$('show-overlay').checked;
-    $('frame').hidden = false;
-    $('preview-empty').hidden = true;
-    $('info-size').textContent = payload.width + ' × ' + payload.height + ' px';
-    $('info-out').textContent =
-      payload.outWidth + ' × ' + payload.outHeight + ' px（' + payload.scale + '×）';
-    $('info-name').textContent =
-      payload.outputName + (payload.outputExists ? '（已存在，将覆盖）' : '');
-    requestAnimationFrame(fitFrame);
+    try {
+      const svgUrl = await prepareSvg(payload.svgUrl, payload.textScale || 1);
+      if (state.preview !== payload) return;
+      $('img-base').src = payload.imageUrl;
+      $('img-svg').src = svgUrl;
+      $('img-svg').hidden = !$('show-overlay').checked;
+      $('frame').hidden = false;
+      $('preview-empty').hidden = true;
+      $('info-size').textContent = payload.width + ' × ' + payload.height + ' px';
+      $('info-out').textContent =
+        payload.outWidth + ' × ' + payload.outHeight + ' px（' + payload.scale + '×）';
+      $('info-name').textContent =
+        payload.outputName + (payload.outputExists ? '（已存在，将覆盖）' : '');
+      requestAnimationFrame(fitFrame);
+    } catch (err) {
+      const message = 'SVG 文字排版失败：' + ((err && err.message) || err);
+      setStatus(message);
+      log(message);
+    }
   }
 
   function clearPreview() {
@@ -306,10 +315,118 @@
   };
 
   SVGOV.onLog = (data) => {
+    if (data && data.reset) $('log').textContent = '';
     if (data && data.text) log(data.text);
   };
 
   /* —— 浏览器内合成（Python 调用） ————————————————— */
+
+  function overlaps(a, b, gap) {
+    return a.left < b.right + gap && a.right + gap > b.left &&
+      a.top < b.bottom + gap && a.bottom + gap > b.top;
+  }
+
+  function layoutSvgText(svg, textScale) {
+    const host = document.createElement('div');
+    host.style.cssText = 'position:fixed;left:-100000px;top:0;visibility:hidden;pointer-events:none';
+    host.appendChild(svg);
+    document.body.appendChild(host);
+    try {
+      const fontNodes = Array.from(svg.querySelectorAll('text, tspan'));
+      const fontSizes = new Map(fontNodes.map((node) => [
+        node, parseFloat(getComputedStyle(node).fontSize),
+      ]));
+      const texts = Array.from(svg.querySelectorAll('text')).map((node) => ({
+        node,
+        fontNodes: [node, ...Array.from(node.querySelectorAll('tspan'))],
+      }));
+      const setScale = (item, scale) => {
+        for (const node of item.fontNodes) {
+          const size = fontSizes.get(node);
+          if (Number.isFinite(size) && size > 0) {
+            node.style.setProperty('font-size', (size * scale) + 'px', 'important');
+          }
+        }
+      };
+      const bounds = svg.getBoundingClientRect();
+      for (const item of texts) {
+        setScale(item, textScale);
+        let rect = item.node.getBoundingClientRect();
+        if (rect.width <= bounds.width && rect.height <= bounds.height) continue;
+        let low = 0.01;
+        let high = textScale;
+        for (let iteration = 0; iteration < 20; iteration += 1) {
+          const scale = (low + high) / 2;
+          setScale(item, scale);
+          rect = item.node.getBoundingClientRect();
+          if (rect.width <= bounds.width && rect.height <= bounds.height) low = scale;
+          else high = scale;
+        }
+        setScale(item, low);
+      }
+
+      const gap = 2;
+      const placed = [];
+      const positioned = texts
+        .map((item) => ({ ...item, rect: item.node.getBoundingClientRect() }))
+        .filter((item) => item.rect.width > 0 && item.rect.height > 0)
+        .sort((a, b) => a.rect.top - b.rect.top || a.rect.left - b.rect.left);
+      const matrix = svg.getScreenCTM();
+      if (!matrix) return;
+      const inverse = matrix.inverse();
+      const localOrigin = new DOMPoint(0, 0).matrixTransform(inverse);
+      const setOffset = (item, original, x, y) => {
+        const local = new DOMPoint(x, y).matrixTransform(inverse);
+        item.node.setAttribute('transform', original + ' translate(' +
+          (local.x - localOrigin.x) + ' ' + (local.y - localOrigin.y) + ')');
+      };
+      const inside = (rect) => rect.left >= bounds.left - 0.1 &&
+        rect.right <= bounds.right + 0.1 && rect.top >= bounds.top - 0.1 &&
+        rect.bottom <= bounds.bottom + 0.1;
+
+      for (const item of positioned) {
+        const original = item.node.getAttribute('transform') || '';
+        const initial = item.node.getBoundingClientRect();
+        const x = Math.max(bounds.left - initial.left, Math.min(0, bounds.right - initial.right));
+        const candidates = [0, bounds.top - initial.top, bounds.bottom - initial.bottom];
+        for (const other of placed) {
+          candidates.push(other.bottom - initial.top + gap);
+          candidates.push(other.top - initial.bottom - gap);
+        }
+        candidates.sort((a, b) => Math.abs(a) - Math.abs(b) || b - a);
+
+        let best = { x, y: 0, inside: false, collisions: Infinity };
+        for (const y of candidates) {
+          setOffset(item, original, x, y);
+          const rect = item.node.getBoundingClientRect();
+          const withinBounds = inside(rect);
+          const collisions = placed.reduce(
+            (count, other) => count + (overlaps(rect, other, gap) ? 1 : 0), 0
+          );
+          if ((withinBounds && !best.inside) ||
+              (withinBounds === best.inside && collisions < best.collisions)) {
+            best = { x, y, inside: withinBounds, collisions };
+            if (withinBounds && collisions === 0) break;
+          }
+        }
+        setOffset(item, original, best.x, best.y);
+        placed.push(item.node.getBoundingClientRect());
+      }
+    } finally {
+      host.remove();
+    }
+  }
+
+  async function prepareSvg(svgUrl, textScale) {
+    if (textScale <= 1) return svgUrl;
+    const response = await fetch(svgUrl);
+    const source = await response.text();
+    const documentSvg = new DOMParser().parseFromString(source, 'image/svg+xml');
+    if (documentSvg.querySelector('parsererror')) throw new Error('SVG 解析失败');
+    const svg = documentSvg.documentElement;
+    layoutSvgText(svg, textScale);
+    return 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(new XMLSerializer().serializeToString(svg));
+  }
 
   function loadImage(url) {
     return new Promise((resolve, reject) => {
@@ -324,9 +441,10 @@
     (async () => {
       let canvas = null;
       try {
+        const svgUrl = await prepareSvg(payload.svgUrl, payload.textScale || 1);
         const [base, overlay] = await Promise.all([
           loadImage(payload.imageUrl),
-          loadImage(payload.svgUrl),
+          loadImage(svgUrl),
         ]);
 
         canvas = document.createElement('canvas');
@@ -374,6 +492,7 @@
     $('max-depth').addEventListener('change', saveWatchSettings);
     $('output-format').addEventListener('change', saveFormatSettings);
     $('jpeg-quality').addEventListener('change', saveFormatSettings);
+    $('text-scale').addEventListener('change', saveTextScale);
     $('output-subdir').addEventListener('change', async (event) => {
       const result = await bridge().update_output_setting(event.target.checked);
       if (result && result.error) log(result.error);
@@ -435,6 +554,18 @@
       (format === 'jpg' ? ' · 品质 ' + result.jpeg_quality + '%' : ' · 无损');
     log('输出设置：' + format.toUpperCase() +
       (format === 'jpg' ? '，品质 ' + result.jpeg_quality : ''));
+  }
+
+  async function saveTextScale() {
+    const result = await bridge().update_text_scale(Number($('text-scale').value));
+    if (result.error) {
+      log(result.error);
+      setStatus(result.error);
+      return;
+    }
+    $('text-scale').value = result.text_scale;
+    log('SVG 文字倍率：' + result.text_scale + '×（放大时自动避免文字重叠）');
+    if (state.selected) selectPair(state.selected);
   }
 
   async function saveStartupSetting(event) {
@@ -540,7 +671,8 @@
           '1. 把图片文件夹拖入窗口，或点击「打开文件夹…」。\n' +
           '2. 同名 SVG 与图片配对：如 _NG_01246.bmp ↔ _NG_01246.svg。\n' +
           '3. 点击列表行可查看「原图 + SVG」叠加预览。\n' +
-          '4. 选择 JPG、BMP 或 PNG；JPG 品质可设为 1–100。设置自动保存。\n' +
+          '4. 选择 JPG、BMP 或 PNG；JPG 品质可设为 1–100。SVG 文字倍率可设为 1–4，\n' +
+          '   放大后自动调整文字位置以避免重叠。设置自动保存。\n' +
           '   点击「开始生成」，按原图 3 倍分辨率保存为 {文件名}_叠加图.格式。\n' +
           '5. 勾选「输出到叠加图目录」时输出到所选文件夹下的「叠加图」子文件夹；\n' +
           '   未勾选时输出到原图同目录。已存在时直接覆盖。\n' +

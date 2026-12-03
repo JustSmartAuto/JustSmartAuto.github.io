@@ -229,6 +229,7 @@ img { -webkit-user-drag: none; }
 }
 
 .quality-input { width: 48px; height: 23px; padding: 2px 4px; font: inherit; }
+#text-scale { width: 54px; }
 #output-format { height: 23px; font: inherit; }
 #jpeg-quality:disabled { color: var(--chrome-dark); }
 

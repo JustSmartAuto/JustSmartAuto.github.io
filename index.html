@@ -190,6 +190,8 @@
           <code>%APPDATA%\SvgOverlayPy\config.json</code>，下次启动自动恢复。
           界面监听栏实时显示监听状态、合成状态和监听目录所在磁盘剩余空间（MB）。
           勾选「设置开机静默自启动」会在 <code>shell:startup</code> 创建快捷方式，登录后最小化启动。
+          后端日志按小时保存到监听目录的 <code>log/SvgOverlayPy_yyyyMMdd_HH.log</code>；跨小时自动清空界面日志区，
+          仅显示当前小时的新日志，历史记录保留在磁盘，避免长期运行造成界面日志持续增长。
         </p>
       </fieldset>
 
