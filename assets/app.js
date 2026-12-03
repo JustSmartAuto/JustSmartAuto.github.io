@@ -418,7 +418,7 @@
   }
 
   async function prepareSvg(svgUrl, textScale) {
-    if (textScale <= 1) return svgUrl;
+    if (textScale === 1) return svgUrl;
     const response = await fetch(svgUrl);
     const source = await response.text();
     const documentSvg = new DOMParser().parseFromString(source, 'image/svg+xml');
@@ -564,7 +564,7 @@
       return;
     }
     $('text-scale').value = result.text_scale;
-    log('SVG 文字倍率：' + result.text_scale + '×（放大时自动避免文字重叠）');
+    log('SVG 文字倍率：' + result.text_scale + '×（自动避免文字重叠和溢出）');
     if (state.selected) selectPair(state.selected);
   }
 
@@ -671,8 +671,8 @@
           '1. 把图片文件夹拖入窗口，或点击「打开文件夹…」。\n' +
           '2. 同名 SVG 与图片配对：如 _NG_01246.bmp ↔ _NG_01246.svg。\n' +
           '3. 点击列表行可查看「原图 + SVG」叠加预览。\n' +
-          '4. 选择 JPG、BMP 或 PNG；JPG 品质可设为 1–100。SVG 文字倍率可设为 1–4，\n' +
-          '   放大后自动调整文字位置以避免重叠。设置自动保存。\n' +
+          '4. 选择 JPG、BMP 或 PNG；JPG 品质可设为 1–100。SVG 文字倍率可设为 0.1–4，小于 1 时缩小。\n' +
+          '   自动调整文字大小和位置以避免重叠、溢出。设置自动保存。\n' +
           '   点击「开始生成」，按原图 3 倍分辨率保存为 {文件名}_叠加图.格式。\n' +
           '5. 勾选「输出到叠加图目录」时输出到所选文件夹下的「叠加图」子文件夹；\n' +
           '   未勾选时输出到原图同目录。已存在时直接覆盖。\n' +

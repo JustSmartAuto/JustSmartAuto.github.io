@@ -348,7 +348,7 @@ class OverlayApi:
     def update_text_scale(self, text_scale: float) -> dict:
         previous = self._settings.text_scale
         try:
-            self._settings.text_scale = max(1.0, min(4.0, float(text_scale)))
+            self._settings.text_scale = max(0.1, min(4.0, float(text_scale)))
             save_settings(self._settings)
         except (OSError, ValueError, TypeError) as exc:
             self._settings.text_scale = previous

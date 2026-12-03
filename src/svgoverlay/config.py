@@ -38,7 +38,7 @@ def load_settings() -> Settings:
             output_format=data.get("output_format", "jpg")
             if data.get("output_format", "jpg") in ("jpg", "bmp", "png") else "jpg",
             jpeg_quality=max(1, min(100, int(data.get("jpeg_quality", 95)))),
-            text_scale=max(1.0, min(4.0, float(data.get("text_scale", 1.0)))),
+            text_scale=max(0.1, min(4.0, float(data.get("text_scale", 1.0)))),
         )
     except (OSError, ValueError, TypeError, json.JSONDecodeError):
         return Settings()
